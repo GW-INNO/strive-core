@@ -4,6 +4,7 @@ import {ApiBearerAuth, ApiOperation, ApiParam, ApiQuery, ApiResponse, ApiTags} f
 import {MembersService} from './members.service';
 import {AssignProgramDto, CreateMembershipDto, TransitionMembershipDto, UpdateMembershipDto} from './dto/members.dto';
 import {CreateInvitationDto} from './dto/invitations.dto';
+import {RequestJoinDto} from './dto/request-join.dto';
 import {SessionAuthGuard} from '../../common/guards/session-auth.guard';
 import {RolesGuard} from '../../common/guards/roles.guard';
 import {Roles} from '../../common/decorators/roles.decorator';
@@ -49,7 +50,7 @@ export class MembersController {
     }
 
     @Get('me')
-    @Roles('MEMBER', 'ORG_ADMIN', 'MANAGER', 'TRAINER')
+    // No @Roles() guard so logged-in non-members receive 404 instead of 403
     @ApiOperation({summary: 'Get my specific gym membership'})
     @ApiResponse({status: HttpStatus.OK, description: 'Current user membership data.'})
     @ApiResponse({status: HttpStatus.NOT_FOUND, description: 'No active membership found for this gym.'})
@@ -58,6 +59,19 @@ export class MembersController {
         @CurrentUser() currentUser: any
     ) {
         return this.membersService.getMyMembership(tenantId, currentUser.id);
+    }
+
+    @Post('request-join')
+    // No @Roles() guard: authenticated global users request to join a tenant
+    @ApiOperation({summary: 'Submit a self-service membership request for a tenant'})
+    @ApiResponse({status: HttpStatus.CREATED, description: 'Join request created with PENDING status.'})
+    @ApiResponse({status: HttpStatus.CONFLICT, description: 'User already has a membership or pending request.'})
+    async requestJoin(
+        @Headers('X-Tenant-ID') tenantId: string,
+        @CurrentUser() currentUser: any,
+        @Body() dto: RequestJoinDto
+    ) {
+        return this.membersService.requestJoin(tenantId, currentUser.id, dto);
     }
 
     @Post('invites')

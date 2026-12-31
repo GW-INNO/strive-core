@@ -2,14 +2,18 @@
 import {Test, TestingModule} from '@nestjs/testing';
 import {MembersService} from './members.service';
 import {PrismaService} from '../../database/prisma.service';
-import {ForbiddenException} from '@nestjs/common';
+import {ConflictException, ForbiddenException} from '@nestjs/common';
 import {MembershipStatus, Role} from '@prisma/client';
 import {getQueueToken} from '@nestjs/bullmq';
 
 // 1. Mock Prisma Client reflecting the relational schema
 const mockPrismaService = {
+    tenant: {
+        findUnique: jest.fn(),
+    },
     user: {
         findUnique: jest.fn(),
+        update: jest.fn(),
     },
     membership: {
         findUnique: jest.fn(),
@@ -17,6 +21,12 @@ const mockPrismaService = {
         findMany: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+    },
+    metric: {
+        create: jest.fn(),
+    },
+    auditLog: {
+        create: jest.fn(),
     },
 };
 
@@ -26,7 +36,7 @@ describe('MembersService', () => {
 
     beforeEach(async () => {
         const mockCommsQueue = {
-            add: jest.fn(),
+            add: jest.fn().mockResolvedValue({}),
         };
 
         const module: TestingModule = await Test.createTestingModule({
@@ -192,6 +202,66 @@ describe('MembersService', () => {
                 include: { roles: true }
             });
             expect(result.status).toEqual(MembershipStatus.GRACE_PERIOD);
+        });
+    });
+
+    describe('requestJoin', () => {
+        const tenantId = 'tenant-cas';
+        const userId = 'user-archer';
+
+        it('should create a PENDING membership and record join form data for a non-member', async () => {
+            prisma.tenant.findUnique.mockResolvedValue({ id: tenantId, name: 'CAS Archery Club' });
+            prisma.user.findUnique.mockResolvedValue({ id: userId, email: 'archer@example.com', firstName: 'A', phone: null });
+            prisma.membership.findUnique.mockResolvedValue(null);
+            prisma.user.update.mockResolvedValue({});
+            prisma.membership.create.mockResolvedValue({
+                id: 'mem-new',
+                tenantId,
+                userId,
+                status: MembershipStatus.PENDING,
+                roles: [{ role: Role.MEMBER }],
+                activePlan: null,
+            });
+            prisma.metric.create.mockResolvedValue({});
+            prisma.auditLog.create.mockResolvedValue({});
+
+            const result = await service.requestJoin(tenantId, userId, {
+                phone: '+94771234567',
+                formData: { experience: 'Beginner', bowDivision: 'Recurve' },
+            });
+
+            expect(prisma.membership.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    data: expect.objectContaining({
+                        tenantId,
+                        userId,
+                        status: MembershipStatus.PENDING,
+                        roles: { create: { role: Role.MEMBER } },
+                    }),
+                }),
+            );
+            expect(prisma.metric.create).toHaveBeenCalledWith({
+                data: {
+                    membershipId: 'mem-new',
+                    metricType: 'JOIN_REQUEST',
+                    data: { experience: 'Beginner', bowDivision: 'Recurve' },
+                },
+            });
+            expect(result.status).toEqual(MembershipStatus.PENDING);
+        });
+
+        it('should throw ConflictException when membership is already PENDING or ACTIVE', async () => {
+            prisma.tenant.findUnique.mockResolvedValue({ id: tenantId, name: 'CAS Archery Club' });
+            prisma.user.findUnique.mockResolvedValue({ id: userId, email: 'archer@example.com' });
+            prisma.membership.findUnique.mockResolvedValue({
+                id: 'mem-existing',
+                tenantId,
+                userId,
+                status: MembershipStatus.PENDING,
+                roles: [{ role: Role.MEMBER }],
+            });
+
+            await expect(service.requestJoin(tenantId, userId, {})).rejects.toThrow(ConflictException);
         });
     });
 });

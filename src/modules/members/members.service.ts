@@ -6,6 +6,7 @@ import {PrismaService} from '../../database/prisma.service';
 import {AssignProgramDto, CreateMembershipDto, TransitionMembershipDto, UpdateMembershipDto} from './dto/members.dto';
 import {InvitationStatus, InvoiceStatus, InvoiceType, MembershipStatus, Role} from '@prisma/client';
 import {CreateInvitationDto} from "./dto/invitations.dto";
+import {RequestJoinDto} from "./dto/request-join.dto";
 
 @Injectable()
 export class MembersService {
@@ -87,6 +88,125 @@ export class MembersService {
         if (!membership) {
             throw new NotFoundException('No active membership found for this gym context.');
         }
+        return membership;
+    }
+
+    async requestJoin(tenantId: string, userId: string, dto: RequestJoinDto) {
+        if (!tenantId) {
+            throw new NotFoundException('Tenant ID is required.');
+        }
+
+        const tenant = await this.prisma.tenant.findUnique({where: {id: tenantId}});
+        if (!tenant) {
+            throw new NotFoundException('Club / tenant not found.');
+        }
+
+        const user = await this.prisma.user.findUnique({where: {id: userId}});
+        if (!user) {
+            throw new NotFoundException('Global user not found.');
+        }
+
+        const existing = await this.prisma.membership.findUnique({
+            where: {
+                userId_tenantId: {userId, tenantId}
+            },
+            include: {roles: true, activePlan: true}
+        });
+
+        if (existing) {
+            if (
+                existing.status === MembershipStatus.ACTIVE ||
+                existing.status === MembershipStatus.PENDING ||
+                existing.status === MembershipStatus.GRACE_PERIOD
+            ) {
+                throw new ConflictException(`Membership already exists with status: ${existing.status}`);
+            }
+
+            const hasMemberRole = existing.roles.some(r => r.role === Role.MEMBER);
+            const updated = await this.prisma.membership.update({
+                where: {id: existing.id},
+                data: {
+                    status: MembershipStatus.PENDING,
+                    ...(dto.planId && {activePlanId: dto.planId}),
+                    roles: !hasMemberRole ? {create: {role: Role.MEMBER}} : undefined,
+                },
+                include: {user: true, roles: true, activePlan: true},
+            });
+
+            if (dto.formData && Object.keys(dto.formData).length > 0) {
+                await this.prisma.metric.create({
+                    data: {
+                        membershipId: updated.id,
+                        metricType: 'JOIN_REQUEST',
+                        data: dto.formData,
+                    },
+                });
+            }
+
+            await this.prisma.auditLog.create({
+                data: {
+                    tenantId,
+                    userId,
+                    action: 'JOIN_REQUEST_RESUBMITTED',
+                    entity: 'Membership',
+                    entityId: updated.id,
+                    changes: {phone: dto.phone, formData: dto.formData},
+                },
+            });
+
+            return updated;
+        }
+
+        if (dto.phone && !user.phone) {
+            await this.prisma.user.update({
+                where: {id: userId},
+                data: {phone: dto.phone},
+            }).catch(err => this.logger.warn(`Could not save phone on join request: ${err.message}`));
+        }
+
+        const membership = await this.prisma.membership.create({
+            data: {
+                tenantId,
+                userId,
+                status: MembershipStatus.PENDING,
+                ...(dto.planId && {activePlanId: dto.planId}),
+                roles: {
+                    create: {role: Role.MEMBER},
+                },
+            },
+            include: {user: true, roles: true, activePlan: true},
+        });
+
+        if (dto.formData && Object.keys(dto.formData).length > 0) {
+            await this.prisma.metric.create({
+                data: {
+                    membershipId: membership.id,
+                    metricType: 'JOIN_REQUEST',
+                    data: dto.formData,
+                },
+            });
+        }
+
+        await this.prisma.auditLog.create({
+            data: {
+                tenantId,
+                userId,
+                action: 'JOIN_REQUEST_SUBMITTED',
+                entity: 'Membership',
+                entityId: membership.id,
+                changes: {phone: dto.phone, planId: dto.planId, formData: dto.formData},
+            },
+        });
+
+        if (user.email) {
+            await this.commsQueue.add('dispatch', {
+                channel: 'EMAIL',
+                recipient: {email: user.email},
+                subject: `Membership Request Received — ${tenant.name}`,
+                message: `Hello ${user.firstName || 'Archer'},\n\nWe have received your request to join ${tenant.name}. Our team will review your request and notify you once your membership is approved.`,
+            }).catch(err => this.logger.error(`Failed to dispatch join request email: ${err.message}`));
+        }
+
         return membership;
     }
 

@@ -53,10 +53,16 @@ async function bootstrap() {
     // 3. CORS Configuration
     const BASE_DOMAIN = process.env.BASE_DOMAIN; // "dsmhgroup.com" or "strive.lk"
 
+    const extraOrigins = (process.env.EXTRA_ALLOWED_ORIGINS || '')
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean);
+
     const allowedOrigins = [
         process.env.NEXT_PUBLIC_BASE_URL,
         'http://localhost:3000',
         'http://localhost:3001',
+        ...extraOrigins,
     ].filter(Boolean);
 
     app.enableCors({
