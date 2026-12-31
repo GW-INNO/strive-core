@@ -2,8 +2,19 @@
 import {CanActivate, ExecutionContext, Injectable, UnauthorizedException} from '@nestjs/common';
 import {PrismaService} from "../../database/prisma.service";
 
+interface CachedSessionUser {
+    user: any;
+    expiresAt: number;
+    sessionExpiresAt: number;
+}
+
+const SESSION_CACHE_TTL_MS = 30_000;
+const MAX_CACHE_ENTRIES = 500;
+
 @Injectable()
 export class SessionAuthGuard implements CanActivate {
+    private readonly cache = new Map<string, CachedSessionUser>();
+
     constructor(private prisma: PrismaService) {
     }
 
@@ -25,6 +36,13 @@ export class SessionAuthGuard implements CanActivate {
             console.error('[SessionAuthGuard] Failed to decode token string');
         }
 
+        const now = Date.now();
+        const cached = this.cache.get(token);
+        if (cached && cached.expiresAt > now && cached.sessionExpiresAt > now) {
+            request.user = cached.user;
+            return true;
+        }
+
         // 3. Match against your pristine authSession database table records
         const session = await this.prisma.authSession.findUnique({
             where: {id: token},
@@ -36,8 +54,10 @@ export class SessionAuthGuard implements CanActivate {
             throw new UnauthorizedException('Missing or invalid session token');
         }
 
-        if (new Date(session.expiresAt) < new Date()) {
+        const sessionExpiresAtMs = new Date(session.expiresAt).getTime();
+        if (sessionExpiresAtMs < now) {
             console.error('[SessionAuthGuard] Token expired. Expiry:', session.expiresAt);
+            this.cache.delete(token);
             throw new UnauthorizedException('Missing or invalid session token');
         }
 
@@ -62,18 +82,28 @@ export class SessionAuthGuard implements CanActivate {
         });
 
         // 5. Safely map the deeply nested roles into the dictionary your controller expects
-        // Converts to: { "tenant-uuid": ["ORG_ADMIN", "TRAINER"], "another-tenant": ["MEMBER"] }
         const formattedTenantRoles = strideUser.memberships?.reduce((acc: any, membership: any) => {
-            // Extract just the enum strings from the MembershipRole array
             acc[membership.tenantId] = membership.roles.map((r: any) => r.role);
             return acc;
         }, {}) || {};
 
-        request.user = {
+        const userPayload = {
             ...strideUser,
             tenantRoles: formattedTenantRoles
         };
 
+        if (this.cache.size >= MAX_CACHE_ENTRIES) {
+            const oldestKey = this.cache.keys().next().value;
+            if (oldestKey) this.cache.delete(oldestKey);
+        }
+
+        this.cache.set(token, {
+            user: userPayload,
+            expiresAt: now + SESSION_CACHE_TTL_MS,
+            sessionExpiresAt: sessionExpiresAtMs,
+        });
+
+        request.user = userPayload;
         return true;
     }
 }

@@ -71,8 +71,11 @@ async function main() {
                 domain: 'cas',
                 themeConfig: {
                     primaryColor: '#C8102E',
-                    logoUrl: 'https://archery.lk/logo.png',
-                    themeMode: 'light',
+                    logoUrl: 'https://archery-club-site-production.up.railway.app/logo.png',
+                    initials: 'CAS',
+                    themeMode: 'white',
+                    fontFamily: 'sans',
+                    radius: 0.5,
                     vertical: 'Archery',
                     location: 'Rajagiriya, Colombo',
                     sidebarTheme: 'default',
