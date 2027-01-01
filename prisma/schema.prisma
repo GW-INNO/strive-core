@@ -50,6 +50,7 @@ model Tenant {
   programTemplates    ProgramTemplate[]
   mailingLists        MailingList[]
   posts               Post[]
+  tournaments         Tournament[]
 
   @@map("tenants")
   @@schema("stride")
@@ -105,6 +106,7 @@ model Membership {
   savedPaymentMethods SavedPaymentMethod[]
   credentials         Credential[]
   mailingListMembers  MailingListMember[]
+  tournamentEntries   TournamentEntry[]
 
   @@unique([userId, tenantId])
   @@map("memberships")
@@ -591,5 +593,125 @@ model Post {
 
   @@index([tenantId, isPublished, pinned, publishedAt])
   @@map("posts")
+  @@schema("stride")
+}
+
+enum TournamentType {
+  OUTDOOR_TARGET
+  INDOOR
+  FIELD
+
+  @@schema("stride")
+}
+
+enum TournamentRules {
+  WA
+  NATIONAL
+
+  @@schema("stride")
+}
+
+enum TournamentStatus {
+  DRAFT
+  OPEN
+  LIVE
+  COMPLETED
+
+  @@schema("stride")
+}
+
+enum TournamentEntryStatus {
+  PENDING
+  CONFIRMED
+  SCRATCHED
+
+  @@schema("stride")
+}
+
+model Tournament {
+  id                   String               @id @default(uuid())
+  tenantId             String
+  name                 String
+  code                 String?
+  type                 TournamentType       @default(OUTDOOR_TARGET)
+  rules                TournamentRules      @default(WA)
+  venue                String?
+  startDate            DateTime
+  endDate              DateTime?
+  registrationDeadline DateTime?
+  status               TournamentStatus     @default(DRAFT)
+  isPublic             Boolean              @default(true)
+  entryFee             Decimal?             @db.Decimal(10, 2)
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+
+  tenant               Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  divisions            TournamentDivision[]
+  entries              TournamentEntry[]
+
+  @@index([tenantId, status, startDate])
+  @@map("tournaments")
+  @@schema("stride")
+}
+
+model TournamentDivision {
+  id             String            @id @default(uuid())
+  tournamentId   String
+  label          String
+  bowDivision    String
+  ageClass       String
+  gender         String?
+  distanceMeters Int               @default(70)
+  targetFaceCm   Int               @default(122)
+  endsCount      Int               @default(6)
+  arrowsPerEnd   Int               @default(6)
+  createdAt      DateTime          @default(now())
+
+  tournament     Tournament        @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  entries        TournamentEntry[]
+
+  @@map("tournament_divisions")
+  @@schema("stride")
+}
+
+model TournamentEntry {
+  id               String                @id @default(uuid())
+  tournamentId     String
+  divisionId       String
+  membershipId     String?
+  guestName        String?
+  clubOrSchool     String?
+  email            String?
+  phone            String?
+  bibNumber        String?
+  targetAssignment String?
+  status           TournamentEntryStatus @default(CONFIRMED)
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  tournament       Tournament            @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  division         TournamentDivision    @relation(fields: [divisionId], references: [id], onDelete: Cascade)
+  membership       Membership?           @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  scores           QualificationScore[]
+
+  @@index([tournamentId, divisionId])
+  @@map("tournament_entries")
+  @@schema("stride")
+}
+
+model QualificationScore {
+  id         String          @id @default(uuid())
+  entryId    String
+  endNumber  Int
+  arrows     Json
+  endTotal   Int
+  goldsCount Int             @default(0)
+  xCount     Int             @default(0)
+  recordedAt DateTime        @default(now())
+
+  entry      TournamentEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@unique([entryId, endNumber])
+  @@map("qualification_scores")
   @@schema("stride")
 }
