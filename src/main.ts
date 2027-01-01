@@ -3,6 +3,7 @@ import {NestFactory} from '@nestjs/core';
 import {ValidationPipe} from '@nestjs/common';
 import {AppModule} from './app.module';
 import {DocumentBuilder, SwaggerModule} from "@nestjs/swagger";
+import {ApiExceptionFilter} from './common/filters/api-exception.filter';
 
 async function bootstrap() {
     const app = await NestFactory.create(AppModule);
@@ -34,12 +35,16 @@ async function bootstrap() {
 
     const document = SwaggerModule.createDocument(app, config);
 
-    // Expose the Swagger UI at the /api-docs endpoint
+    // Expose the Swagger UI at /docs and raw OpenAPI JSON at /docs-json
     SwaggerModule.setup('docs', app, document, {
+        jsonDocumentUrl: 'docs-json',
         swaggerOptions: {
             persistAuthorization: true, // Keeps you logged in during hot reloads!
         },
     });
+
+    // Standardized error envelope across all endpoints
+    app.useGlobalFilters(new ApiExceptionFilter());
 
     // 2. Global Validation Pipe (Crucial for Security)
     app.useGlobalPipes(
@@ -79,7 +84,8 @@ async function bootstrap() {
             }
         },
         credentials: true,
-        allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-ID'],
+        allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-ID', 'X-Tenant-Slug', 'X-Strive-Key', 'X-Request-ID'],
+        exposedHeaders: ['X-Request-ID'],
     });
 
     // 4. Start the Server

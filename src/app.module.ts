@@ -8,6 +8,7 @@ import {UsersModule} from './modules/users/users.module';
 
 // Middleware
 import {TenantMiddleware} from './common/middleware/tenant.middleware';
+import {RequestIdMiddleware} from './common/middleware/request-id.middleware';
 import {PrismaModule} from "./database/prisma.module";
 import {TenantsModule} from "./modules/tenants/tenants.module";
 import {MembersModule} from "./modules/members/members.module";
@@ -72,6 +73,10 @@ import {MailingListsModule} from './modules/mailing-lists/mailing-lists.module';
 })
 export class AppModule implements NestModule {
     configure(consumer: MiddlewareConsumer) {
+        consumer
+            .apply(RequestIdMiddleware)
+            .forRoutes({path: '*path', method: RequestMethod.ALL});
+
         consumer
             .apply(TenantMiddleware)
             .exclude(
