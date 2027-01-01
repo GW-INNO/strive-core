@@ -20,6 +20,7 @@ model User {
   updatedAt     DateTime @updatedAt
   auditLogs     AuditLog[]
   memberships   Membership[]
+  posts         Post[]
 
   @@map("users")
   @@schema("stride")
@@ -48,6 +49,7 @@ model Tenant {
   sessionTemplates    SessionTemplate[]
   programTemplates    ProgramTemplate[]
   mailingLists        MailingList[]
+  posts               Post[]
 
   @@map("tenants")
   @@schema("stride")
@@ -556,5 +558,38 @@ model MailingListMember {
 
   @@unique([mailingListId, membershipId])
   @@map("mailing_list_members")
+  @@schema("stride")
+}
+
+enum PostType {
+  NOTICE
+  ALERT
+  BLOG
+  NEWS
+
+  @@schema("stride")
+}
+
+model Post {
+  id          String    @id @default(uuid())
+  tenantId    String
+  authorId    String?
+  type        PostType  @default(NOTICE)
+  title       String
+  summary     String?
+  body        String
+  coverImage  String?
+  isPublic    Boolean   @default(true)
+  isPublished Boolean   @default(true)
+  pinned      Boolean   @default(false)
+  publishedAt DateTime? @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author      User?     @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, isPublished, pinned, publishedAt])
+  @@map("posts")
   @@schema("stride")
 }

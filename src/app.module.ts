@@ -26,6 +26,7 @@ import {SessionTemplatesModule} from './modules/session-templates/session-templa
 import {ExercisesModule} from './modules/exercises/exercises.module';
 import {ProgramTemplatesModule} from './modules/program-templates/program-templates.module';
 import {MailingListsModule} from './modules/mailing-lists/mailing-lists.module';
+import {PostsModule} from './modules/posts/posts.module';
 
 @Module({
     imports: [
@@ -68,7 +69,8 @@ import {MailingListsModule} from './modules/mailing-lists/mailing-lists.module';
         SessionTemplatesModule,
         ExercisesModule,
         ProgramTemplatesModule,
-        MailingListsModule
+        MailingListsModule,
+        PostsModule
     ],
 })
 export class AppModule implements NestModule {
